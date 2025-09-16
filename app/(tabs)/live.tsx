@@ -1,17 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import { useRouter } from 'expo-router';
+import React, { useState, useEffect, useMemo } from 'react';
 import { ScrollView, StyleSheet, View, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { useTheme } from '@/src/providers/ThemeProvider';
-import { Card } from '@/src/ui/Card';
-import { LiveGameHeaderCard } from '@/src/ui/LiveGameHeaderCard';
-import { CountdownCard } from '@/src/ui/CountdownCard';
-import { SegmentedTabs } from '@/src/ui/SegmentedTabs';
-import { ResultCard } from '@/src/ui/ResultCard';
-import { Button } from '@/src/ui/Button';
-import { useStore } from '@/src/state/store';
+
+import { mockQuestions, mockLeaderboard } from '@/src/mock/data';
 import { useMockRunner } from '@/src/mock/mockRunner';
-import { mockQuestions } from '@/src/mock/data';
+import { useTheme } from '@/src/providers/ThemeProvider';
+import { useStore } from '@/src/state/store';
+import { Button } from '@/src/ui/Button';
+import { Card } from '@/src/ui/Card';
+import { CountdownCard } from '@/src/ui/CountdownCard';
+import { GameStatsSummary } from '@/src/ui/GameStatsSummary';
+import { LeaderboardList } from '@/src/ui/LeaderboardList';
+import { LiveGameHeaderCard } from '@/src/ui/LiveGameHeaderCard';
+import { ResultCard } from '@/src/ui/ResultCard';
+import { SegmentedTabs } from '@/src/ui/SegmentedTabs';
+import { computePickStats } from '@/src/utils/pickStats';
 
 export default function LiveScreen() {
   const theme = useTheme();
@@ -23,12 +27,17 @@ export default function LiveScreen() {
   useMockRunner();
 
   const currentGame = games.find((g) => g.id === currentGameId);
-  const questions = questionsByGame[currentGameId || ''] || [];
-  const picks = picksByGame[currentGameId || ''] || [];
+  const questions = questionsByGame[currentGameId ?? ''] ?? [];
+  const picks = picksByGame[currentGameId ?? ''] ?? [];
+  const stats = useMemo(() => computePickStats(picks), [picks]);
+  const recentResolved = stats.recentResolved;
 
   useEffect(() => {
     if (currentGameId && questions.length === 0) {
-      setQuestions(currentGameId, mockQuestions.filter((q) => q.gameId === currentGameId));
+      setQuestions(
+        currentGameId,
+        mockQuestions.filter((q) => q.gameId === currentGameId)
+      );
     }
   }, [currentGameId, questions.length, setQuestions]);
 
@@ -105,7 +114,7 @@ export default function LiveScreen() {
               {questions.map((question) => {
                 const pick = picks.find((p) => p.questionId === question.id);
                 if (!pick && question.status !== 'resolved') return null;
-                
+
                 return (
                   <ResultCard
                     key={question.id}
@@ -118,14 +127,11 @@ export default function LiveScreen() {
                     }
                     question={question.prompt}
                     yourPick={
-                      pick
-                        ? question.options.find((o) => o.id === pick.optionId)?.label
-                        : undefined
+                      pick ? question.options.find((o) => o.id === pick.optionId)?.label : undefined
                     }
                     correctAnswer={
                       question.correctOptionId
-                        ? question.options.find((o) => o.id === question.correctOptionId)
-                            ?.label
+                        ? question.options.find((o) => o.id === question.correctOptionId)?.label
                         : undefined
                     }
                     coinDelta={pick?.coinDelta}
@@ -143,18 +149,63 @@ export default function LiveScreen() {
               )}
             </>
           )}
-          
+
           {activeTab === 'stats' && (
-            <Card style={styles.emptyCard}>
-              <Text style={theme.typography.body}>Game statistics coming soon</Text>
-            </Card>
+            <>
+              <GameStatsSummary stats={stats} />
+              <Card style={styles.recentCard}>
+                <Text style={[styles.sectionTitle, theme.typography.h2]}>Recent Picks</Text>
+                {recentResolved.length > 0 ? (
+                  recentResolved.map((pick) => {
+                    const question = questions.find((q) => q.id === pick.questionId);
+                    const selectedOption = question?.options.find(
+                      (option) => option.id === pick.optionId
+                    );
+                    const statusColor =
+                      pick.outcome === 'win' ? theme.colors.success : theme.colors.error;
+                    const coinDeltaDisplay =
+                      typeof pick.coinDelta === 'number'
+                        ? `${pick.coinDelta > 0 ? '+' : ''}${pick.coinDelta.toLocaleString()}`
+                        : '—';
+                    const minutesAgo = Math.max(
+                      0,
+                      Math.round((Date.now() - pick.timestamp) / 60000)
+                    );
+                    const timeLabel = minutesAgo === 0 ? 'Just now' : `${minutesAgo}m ago`;
+
+                    return (
+                      <View
+                        key={pick.id}
+                        style={[styles.recentRow, { borderColor: theme.colors.border }]}
+                      >
+                        <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+                        <View style={styles.recentDetails}>
+                          <Text
+                            style={[styles.recentQuestion, theme.typography.body]}
+                            numberOfLines={2}
+                          >
+                            {question?.prompt ?? 'Live question'}
+                          </Text>
+                          <Text style={[styles.recentMeta, theme.typography.caption]}>
+                            You picked {selectedOption?.label ?? '—'} • {timeLabel}
+                          </Text>
+                        </View>
+                        <Text style={[styles.recentDelta, { color: statusColor }]}>
+                          {coinDeltaDisplay}
+                        </Text>
+                      </View>
+                    );
+                  })
+                ) : (
+                  <Text style={[styles.recentEmpty, theme.typography.body]}>
+                    No resolved picks yet. Keep playing to build your streak!
+                  </Text>
+                )}
+              </Card>
+            </>
           )}
-          
-          {activeTab === 'ranks' && (
-            <Card style={styles.emptyCard}>
-              <Text style={theme.typography.body}>Leaderboard coming soon</Text>
-            </Card>
-          )}
+
+          {activeTab === 'ranks' && <LeaderboardList entries={mockLeaderboard} />}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -189,5 +240,44 @@ const styles = StyleSheet.create({
   },
   emptyCard: {
     marginBottom: 12,
+  },
+  recentCard: {
+    gap: 12,
+    marginBottom: 24,
+  },
+  sectionTitle: {
+    marginBottom: 4,
+  },
+  recentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 12,
+    gap: 12,
+  },
+  statusDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  recentDetails: {
+    flex: 1,
+    gap: 4,
+  },
+  recentQuestion: {
+    fontWeight: '600',
+  },
+  recentMeta: {
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  recentDelta: {
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  recentEmpty: {
+    textAlign: 'center',
+    paddingVertical: 12,
   },
 });
