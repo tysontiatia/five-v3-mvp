@@ -33,3 +33,14 @@ export interface Pick {
   coinDelta?: number;
   timestamp: number;
 }
+
+export interface LeaderboardEntry {
+  id: string;
+  rank: number;
+  username: string;
+  coins: number;
+  streak: number;
+  change: number;
+  accentColor?: string;
+  isYou?: boolean;
+}

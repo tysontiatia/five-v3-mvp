@@ -1,4 +1,4 @@
-import { Game, Question } from '@/src/types';
+import { Game, LeaderboardEntry, Question } from '@/src/types';
 
 export const mockGames: Game[] = [
   {
@@ -89,5 +89,63 @@ export const mockQuestions: Question[] = [
       { id: 'opt6', label: 'Under 14.5' },
     ],
     status: 'locked',
+  },
+];
+
+export const mockLeaderboard: LeaderboardEntry[] = [
+  {
+    id: 'leader-1',
+    rank: 1,
+    username: 'TriviaQueen',
+    coins: 18250,
+    streak: 9,
+    change: 320,
+    accentColor: '#6366F1',
+  },
+  {
+    id: 'leader-2',
+    rank: 2,
+    username: 'GridironGuru',
+    coins: 16780,
+    streak: 7,
+    change: 210,
+    accentColor: '#EC4899',
+  },
+  {
+    id: 'leader-3',
+    rank: 3,
+    username: 'StatsWizard',
+    coins: 15840,
+    streak: 4,
+    change: 90,
+    accentColor: '#F59E0B',
+  },
+  {
+    id: 'leader-4',
+    rank: 4,
+    username: 'ClutchMode',
+    coins: 13760,
+    streak: 5,
+    change: -120,
+    accentColor: '#22C55E',
+  },
+  {
+    id: 'leader-5',
+    rank: 5,
+    username: 'FridayNight',
+    coins: 12440,
+    streak: 3,
+    change: 45,
+    accentColor: '#F97316',
+  },
+  {
+    id: 'leader-6',
+    rank: 6,
+    username: 'Player123',
+    coins: 11820,
+    streak: 3,
+    change: 180,
+    accentColor: '#2563FF',
+    isYou: true,
   },
 ];
