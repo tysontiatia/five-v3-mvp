@@ -9,24 +9,23 @@ import { CountdownCard } from '@/src/ui/CountdownCard';
 import { useStore } from '@/src/state/store';
 import { mockGames } from '@/src/mock/data';
 import { Zap, Calendar, Trophy } from 'lucide-react-native';
+import { useGameTiming } from '@/src/hooks/useGameTiming';
 
 export default function GamesScreen() {
   const theme = useTheme();
   const router = useRouter();
   const { games, setGames, joinGame } = useStore();
   const [refreshing, setRefreshing] = useState(false);
-  const [countdown, setCountdown] = useState(25);
+
+  const {
+    gameCountdown,
+    isActiveInGame,
+    QUESTION_GENERATION_INTERVAL
+  } = useGameTiming();
 
   useEffect(() => {
     setGames(mockGames);
   }, [setGames]);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCountdown((prev) => (prev > 0 ? prev - 1 : 30));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   const onRefresh = React.useCallback(() => {
     setRefreshing(true);
@@ -53,9 +52,15 @@ export default function GamesScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
       >
-        <View style={styles.countdownContainer}>
-          <CountdownCard secondsRemaining={countdown} totalSeconds={30} />
-        </View>
+        {/* Only show countdown when user is in an active live game */}
+        {isActiveInGame && (
+          <View style={styles.countdownContainer}>
+            <CountdownCard
+              secondsRemaining={gameCountdown}
+              totalSeconds={QUESTION_GENERATION_INTERVAL}
+            />
+          </View>
+        )}
 
         {liveGames.length > 0 && (
           <>

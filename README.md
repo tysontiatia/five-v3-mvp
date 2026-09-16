@@ -85,13 +85,39 @@ The app uses Zustand for state management with the following key actions:
 
 ## Testing
 
+### Unit Tests
+
 ```bash
 # Run tests
 npm test
 
 # Run linter
 npm run lint
+
+# Type checking
+npm run typecheck
 ```
+
+### End-to-End Tests
+
+The application includes comprehensive E2E tests using Detox that cover core game flow scenarios:
+
+- Happy path: Complete game cycle (join → answer → lock → resolve)
+- Deadline edge cases: Submissions at/after deadline
+- Background/foreground handling: State restoration on app resume
+- Game switching: No stale writes to previous games
+
+```bash
+# Build the app for E2E testing
+npm run build:e2e:ios
+npm run build:e2e:android
+
+# Run E2E tests
+npm run test:e2e:ios
+npm run test:e2e:android
+```
+
+Note: You'll need to have a simulator (iOS) or emulator (Android) configured as specified in `.detoxrc.json` to run the E2E tests.
 
 ## Development Notes
 

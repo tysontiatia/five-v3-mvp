@@ -22,6 +22,12 @@ export interface Question {
   options: { id: string; label: string }[];
   status: 'open' | 'locked' | 'resolved';
   correctOptionId?: string;
+  metadata?: {
+    category?: string;
+    type?: string;
+    difficulty?: number;
+    [key: string]: any;
+  };
 }
 
 export interface Pick {

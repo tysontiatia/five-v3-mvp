@@ -37,14 +37,20 @@ export const CountdownCard: React.FC<CountdownCardProps> = ({
   };
 
   return (
-    <Card style={styles.container}>
+    <Card style={styles.container} testID="countdown-card">
       <View style={styles.header}>
         <Clock size={16} color={stateColors[state]} />
-        <Text style={[styles.label, { color: stateColors[state] }]}>
+        <Text
+          style={[styles.label, { color: stateColors[state] }]}
+          testID="countdown-status"
+        >
           {stateLabels[state]}
         </Text>
       </View>
-      <Text style={[styles.timer, theme.typography.h1]}>
+      <Text
+        style={[styles.timer, theme.typography.h1]}
+        testID="countdown-timer"
+      >
         {seconds > 0 ? `${seconds}s` : 'NOW'}
       </Text>
       <Progress value={progress} />

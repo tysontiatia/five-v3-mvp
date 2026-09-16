@@ -20,6 +20,7 @@ export const GameTile: React.FC<GameTileProps> = ({ game, onPress }) => {
         <View style={styles.header}>
           {game.status === 'live' && <Badge type="error" label="LIVE" />}
           {game.status === 'final' && <Badge type="success" label="FINAL" />}
+          {game.status === 'upcoming' && <Badge type="info" label="SCHEDULED" />}
           <Text
             style={[
               styles.meta,
@@ -30,7 +31,7 @@ export const GameTile: React.FC<GameTileProps> = ({ game, onPress }) => {
             {game.meta}
           </Text>
         </View>
-        
+
         <View style={styles.teams}>
           <View style={styles.team}>
             <TeamLogo team={game.home} size={56} />
@@ -43,9 +44,9 @@ export const GameTile: React.FC<GameTileProps> = ({ game, onPress }) => {
               </Text>
             )}
           </View>
-          
+
           <Text style={[styles.vs, theme.typography.caption]}>vs</Text>
-          
+
           <View style={styles.team}>
             <TeamLogo team={game.away} size={56} />
             <Text style={[styles.teamName, theme.typography.body]} numberOfLines={1}>

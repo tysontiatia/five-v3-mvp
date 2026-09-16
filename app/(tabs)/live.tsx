@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { ScrollView, StyleSheet, View, Text } from 'react-native';
+import { ScrollView, StyleSheet, View, Text, AppState } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { useTheme } from '@/src/providers/ThemeProvider';
 import { Card } from '@/src/ui/Card';
 import { LiveGameHeaderCard } from '@/src/ui/LiveGameHeaderCard';
@@ -12,13 +12,37 @@ import { Button } from '@/src/ui/Button';
 import { useStore } from '@/src/state/store';
 import { useMockRunner } from '@/src/mock/mockRunner';
 import { mockQuestions } from '@/src/mock/data';
+import { useGameTiming } from '@/src/hooks/useGameTiming';
+import { useQuestionModalController } from '@/src/hooks/useQuestionModalController';
+import { DURATIONS } from '@/src/config/durations';
+import { DebugHud } from '@/src/ui/DebugHud';
+import { useRef, useCallback } from 'react';
+import { useToast } from '@/src/ui/Toast';
 
 export default function LiveScreen() {
   const theme = useTheme();
   const router = useRouter();
   const { currentGameId, games, questionsByGame, picksByGame, setQuestions } = useStore();
   const [activeTab, setActiveTab] = useState('picks');
-  const [countdown, setCountdown] = useState(20);
+  const {
+    gameCountdown,
+    isActiveInGame,
+    secondsLeft,
+    phase,
+    questionVersion,
+    activeQuestionId,
+    canPick
+  } = useGameTiming();
+  
+  const { showToast } = useToast();
+
+  // Import the DURATIONS for reference
+  const { NEW_QUESTION_INTERVAL } = DURATIONS;
+
+  // Ref to prevent multiple navigations
+  const isNavigatingRef = useRef(false);
+  // Ref to track the last question version we've seen
+  const lastQuestionVersionRef = useRef(questionVersion);
 
   useMockRunner();
 
@@ -26,41 +50,135 @@ export default function LiveScreen() {
   const questions = questionsByGame[currentGameId || ''] || [];
   const picks = picksByGame[currentGameId || ''] || [];
 
+  // Initialize mock questions when first joining a game
   useEffect(() => {
     if (currentGameId && questions.length === 0) {
       setQuestions(currentGameId, mockQuestions.filter((q) => q.gameId === currentGameId));
     }
   }, [currentGameId, questions.length, setQuestions]);
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCountdown((prev) => (prev > 0 ? prev - 1 : 30));
+    // Open modal function
+  const openModal = useCallback((questionId: string) => {
+    // Prevent navigation if already navigating
+    if (isNavigatingRef.current) return;
+
+    // Log question state for debugging
+    const questionToOpen = questions.find(q => q.id === questionId);
+    console.log('Opening question modal:', { 
+      questionId,
+      status: questionToOpen?.status,
+      phase,
+      canPick: canPick()
+    });
+
+    // Set navigating flag
+    isNavigatingRef.current = true;
+
+    // Navigate to question
+    router.push({
+      pathname: '/(modals)/question',
+      params: { questionId },
+    });
+
+    // Reset navigation flag after a delay
+    setTimeout(() => {
+      isNavigatingRef.current = false;
     }, 1000);
-    return () => clearInterval(timer);
+  }, [router]);
+
+  // Close modal function
+  const closeModal = useCallback(() => {
+    try {
+      // Try to go back if possible
+      router.back();
+    } catch (error) {
+      console.log('Could not go back, may not be in a modal', error);
+      // If we can't go back, ensure we're on the live tab
+      router.push('/(tabs)/live');
+    }
+  }, [router]);
+
+  // Set up the question modal controller
+  const { markSubmitted } = useQuestionModalController(
+    openModal, 
+    closeModal,
+    (message) => showToast(message, 'info')
+  );
+
+  // Track app state for background/foreground transitions
+  const appStateRef = useRef(AppState.currentState);
+  const wasAwayRef = useRef(false);
+  // Reference to track the last question ID we've seen
+  const lastQuestionIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextAppState) => {
+      if (appStateRef.current.match(/inactive|background/) && nextAppState === 'active') {
+        // App has come to the foreground
+        wasAwayRef.current = true;
+      }
+      appStateRef.current = nextAppState;
+    });
+
+    return () => {
+      subscription.remove();
+    };
   }, []);
 
-  const openQuestion = questions.find((q) => q.status === 'open');
-
+  // Handle manual question navigation via button
   const handleAnswerQuestion = () => {
-    if (openQuestion) {
-      router.push({
-        pathname: '/(modals)/question',
-        params: { questionId: openQuestion.id },
-      });
+    if (!activeQuestionId) {
+      console.log('Cannot answer: No active question');
+      return;
     }
+    
+    // Log detailed state for debugging
+    console.log('Answer Live Question button pressed:', {
+      activeQuestionId,
+      canPick: canPick(),
+      phase,
+      secondsLeft
+    });
+    
+    // Always allow the button to open the modal, we'll handle locking inside the modal
+    // This ensures users can at least see the question even if it's locked
+    const questionExists = questions.some(q => q.id === activeQuestionId);
+    if (!questionExists) {
+      console.error(`Question ${activeQuestionId} not found in store`);
+      return;
+    }
+    
+    openModal(activeQuestionId);
   };
 
-  if (!currentGame) {
+  // Show question when returning to the screen, but only once
+  useFocusEffect(
+    useCallback(() => {
+      if (!activeQuestionId || !canPick()) return;
+
+      // Only navigate if we're coming back to the app AND it's a new question
+      if (wasAwayRef.current && lastQuestionIdRef.current !== activeQuestionId) {
+        const timer = setTimeout(() => {
+          openModal(activeQuestionId);
+          wasAwayRef.current = false;
+        }, 300);
+        return () => clearTimeout(timer);
+      }
+    }, [activeQuestionId, canPick, openModal])
+  ); if (!currentGame) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: theme.colors.bg }]}>
         <View style={styles.emptyState}>
-          <Text style={theme.typography.h2}>No game selected</Text>
+          <Text style={theme.typography.h2}>Welcome to Five!</Text>
+          <Text style={[theme.typography.body, { textAlign: 'center', marginTop: 8, marginBottom: 16 }]}>
+            Join a game to see live questions and start making predictions.
+          </Text>
           <Button
             variant="primary"
             onPress={() => router.push('/(tabs)/games')}
-            style={{ marginTop: 16 }}
+            style={{ marginTop: 8 }}
           >
-            <Text>Browse Games</Text>
+            <Text>Browse Available Games</Text>
           </Button>
         </View>
       </SafeAreaView>
@@ -75,21 +193,63 @@ export default function LiveScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.colors.bg }]}>
+      {/* Debug HUD - only visible in development */}
+      <DebugHud />
+
       <ScrollView showsVerticalScrollIndicator={false}>
         {/* Live Game Header */}
         <LiveGameHeaderCard game={currentGame} />
 
-        {/* Countdown */}
-        <View style={styles.countdownContainer}>
-          <CountdownCard secondsRemaining={countdown} totalSeconds={30} />
-        </View>
+        {/* Countdown - only show when user is in an active live game */}
+        {isActiveInGame && (
+          <View style={styles.countdownContainer}>
+            <CountdownCard
+              secondsRemaining={gameCountdown}
+              totalSeconds={30} // Default to 30 seconds - this matches our dev config
+            />
+          </View>
+        )}
 
-        {/* Answer Button */}
-        {openQuestion && (
+        {/* Answer Button - Only show when there's an active question and the game is active */}
+        {activeQuestionId && isActiveInGame && (
           <View style={styles.answerContainer}>
-            <Button variant="primary" onPress={handleAnswerQuestion}>
+            <Button
+              variant="primary"
+              onPress={handleAnswerQuestion}
+              testID="answer-live-question-button"
+            >
               <Text>Answer Live Question</Text>
             </Button>
+          </View>
+        )}
+
+        {/* Game joined but waiting for questions or question not pickable */}
+        {isActiveInGame && (!activeQuestionId || !canPick()) && (
+          <View style={styles.answerContainer}>
+            <Card style={styles.infoCard}>
+              <Text style={[theme.typography.body, { textAlign: 'center' }]}>
+                Waiting for the next question...
+              </Text>
+              <Text style={[theme.typography.caption, { textAlign: 'center', marginTop: 4, color: theme.colors.textSecondary }]}>
+                {gameCountdown > 0 
+                  ? `Next question in approximately ${gameCountdown} seconds` 
+                  : 'Questions appear during key moments in the game'}
+              </Text>
+            </Card>
+          </View>
+        )}
+
+        {/* Inactive game but has joined */}
+        {currentGame && currentGame.status !== 'live' && (
+          <View style={styles.answerContainer}>
+            <Card style={styles.infoCard}>
+              <Text style={[theme.typography.body, { textAlign: 'center' }]}>
+                {currentGame.status === 'upcoming' ? 'Game has not started yet' : 'Game has ended'}
+              </Text>
+              <Text style={[theme.typography.caption, { textAlign: 'center', marginTop: 4, color: theme.colors.textSecondary }]}>
+                {currentGame.status === 'upcoming' ? 'Check back when the game goes live' : 'Check your results below'}
+              </Text>
+            </Card>
           </View>
         )}
 
@@ -104,14 +264,15 @@ export default function LiveScreen() {
             <>
               {questions.map((question) => {
                 const pick = picks.find((p) => p.questionId === question.id);
-                if (!pick && question.status !== 'resolved') return null;
-                
+                // Only show questions that the user has picked
+                if (!pick) return null;
+
                 return (
                   <ResultCard
                     key={question.id}
                     state={
                       question.status === 'resolved'
-                        ? pick?.outcome === 'win'
+                        ? pick.outcome === 'win'
                           ? 'correct'
                           : 'incorrect'
                         : 'pending'
@@ -125,7 +286,7 @@ export default function LiveScreen() {
                     correctAnswer={
                       question.correctOptionId
                         ? question.options.find((o) => o.id === question.correctOptionId)
-                            ?.label
+                          ?.label
                         : undefined
                     }
                     coinDelta={pick?.coinDelta}
@@ -143,13 +304,13 @@ export default function LiveScreen() {
               )}
             </>
           )}
-          
+
           {activeTab === 'stats' && (
             <Card style={styles.emptyCard}>
               <Text style={theme.typography.body}>Game statistics coming soon</Text>
             </Card>
           )}
-          
+
           {activeTab === 'ranks' && (
             <Card style={styles.emptyCard}>
               <Text style={theme.typography.body}>Leaderboard coming soon</Text>
@@ -178,6 +339,16 @@ const styles = StyleSheet.create({
   answerContainer: {
     paddingHorizontal: 16,
     marginBottom: 16,
+  },
+  pulsingButton: {
+    // This would be used with an animation in a real implementation
+    shadowOpacity: 0.5,
+    shadowRadius: 5,
+    elevation: 5,
+  },
+  infoCard: {
+    padding: 16,
+    alignItems: 'center',
   },
   tabsContainer: {
     paddingHorizontal: 16,
